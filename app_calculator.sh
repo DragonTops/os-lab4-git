@@ -15,4 +15,4 @@ parse_number() {
 }
 a=$(parse_number "$1")
 b=$(parse_number "$2")
-echo "Сумма: $((a * b))"
+echo "Сумма: $((a + b))"
