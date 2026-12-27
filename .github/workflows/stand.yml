@@ -1,0 +1,58 @@
+name: Проверка сервисов
+'on':
+  push:
+    branches: [main]
+    paths: ['.github/workflows/stand.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  services:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Контрольные суммы по истории Git
+        run: bash tests/checksums.sh
+      - name: Сборка контейнера и проверка HTTP
+        run: |
+          mkdir -p results
+          bash docker_test.sh | tee results/http.log
+          docker image inspect --format='{{.Id}}' my-web-app:v1 > results/lab6_docker_hash.txt
+        shell: bash
+      - name: Установка Nginx и повторное применение плейбука
+        shell: bash
+        env:
+          ANSIBLE_NOCOLOR: '1'
+        run: |
+          playbook=(ansible-playbook -i ansible_iac/hosts.ini ansible_iac/setup_env.yml)
+          "${playbook[@]}" | tee results/first-run.log
+          "${playbook[@]}" | tee results/second-run.log
+          grep -Eq 'changed=0[[:space:]]+unreachable=0[[:space:]]+failed=0' results/second-run.log
+          curl -fsS http://127.0.0.1/ | grep -F 'Linux Lab 7 | Puras | Ansible'
+      - name: Проверка метрик и источника Grafana
+        shell: bash
+        run: bash tests/metrics.sh | tee results/monitoring.log
+      - name: Масштабирование, обновление и откат Nginx
+        shell: bash
+        run: bash tests/rollout.sh | tee results/kubernetes.log
+      - name: Результаты проверок
+        if: always()
+        shell: bash
+        run: |
+          for f in results/*hash.txt results/*status.txt; do
+            if [[ -f "$f" ]]; then
+              echo "[$f]"
+              cat "$f"
+            fi
+          done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: linux-results
+          path: results/
+          if-no-files-found: error
+          retention-days: 14
