@@ -32,3 +32,11 @@ jobs:
         run: |
           ansible-playbook -i ansible_iac/hosts.ini ansible_iac/setup_env.yml --syntax-check
           ansible-lint ansible_iac/setup_env.yml
+  compose-validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - working-directory: monitoring
+        run: |
+          docker compose config --quiet
+          docker compose run --rm --no-deps --entrypoint /bin/promtool prometheus check config /etc/prometheus/prometheus.yml
